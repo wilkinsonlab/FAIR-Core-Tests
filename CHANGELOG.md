@@ -1,6 +1,29 @@
 # Changelog
 
 
+## [0.5.17] - 2026-12-11
+
+### Fixed
+- **The test server could wedge until restarted** (it did on 2026-12-11). With
+  only `WEB_CONCURRENCY` × `PUMA_MAX_THREADS` slots (2 × 3 by default), and
+  Puma's `worker_timeout` unable to free a single stuck thread, a few requests
+  that never finish block every slot.
+  - **Per-request time limit, now actually active**: `rack-timeout` (0.7)
+    on `ApplicationController`, 180 s by default
+    (`RACK_TIMEOUT_SERVICE_TIMEOUT`); its per-request INFO logging is reduced
+    to warnings. The limit was written before, but inside
+    `if defined?(Rack::Timeout)` with the gem never installed, so it never ran.
+    New `spec/request_timeout_spec.rb`; verified that a request sleeping 5 s is
+    cut off at the limit (1 s in the check) while ordinary requests are
+    unaffected.
+  - **`fair_champion_harvester` 0.1.20** (was 0.1.19): time limits on the two
+    external steps that had none — Kellogg's Distiller (`timeout`, 30 s,
+    `DISTILLER_TIMEOUT_SECONDS`) and the Apache Tika call (`curl --max-time`,
+    60 s, `TIKA_TIMEOUT_SECONDS`). Test results now report `Hvst-0.1.20`.
+
+Diagnosed with the project lead after he restarted the wedged
+tests.ostrails.eu container; he asked for both fixes.
+
 ## [0.5.16] - 2026-10-13
 
 ### Added

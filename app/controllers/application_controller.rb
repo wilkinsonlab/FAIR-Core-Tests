@@ -12,6 +12,7 @@ require 'triple_easy'
 require 'fair_champion_harvester'
 require 'ftr_ruby'
 require 'yaml'
+require 'rack/timeout/base'
 
 require_rel './routes.rb'
 require_rel '../models'
@@ -19,10 +20,9 @@ require_rel '../views'
 require_rel '../tests'
 require_rel '../lib'
 
-if defined?(Rack::Timeout)
-  use Rack::Timeout, service_timeout: 600 # 10 minutes; adjust as needed
-  # Or via ENV: ENV['RACK_TIMEOUT_SERVICE_TIMEOUT'] = '600'
-end
+# rack-timeout logs every request's state changes at INFO; keep only timeouts.
+# (The limit itself is set on ApplicationController below.)
+Rack::Timeout::Logger.level = ::Logger::WARN
 
 class JSON::Ext::Generator::State
   # monkey patch due to incompatibilities between linkeddata gem and json-ld
@@ -34,6 +34,15 @@ end
 
 class ApplicationController < Sinatra::Application
   include Swagger::Blocks
+
+  # A hard limit on how long any one request may run. The server has only a
+  # few Puma slots (WEB_CONCURRENCY x PUMA_MAX_THREADS, 2 x 3 by default), and
+  # Puma's worker_timeout does not free a single stuck thread, so requests that
+  # never finish used to wedge the whole server until it was restarted. (This
+  # was written before, at top level inside `if defined?(Rack::Timeout)`, but
+  # the gem was never installed, so it never ran.) Registered on this class,
+  # the app config.ru serves. Override with RACK_TIMEOUT_SERVICE_TIMEOUT.
+  use Rack::Timeout, service_timeout: Integer(ENV.fetch('RACK_TIMEOUT_SERVICE_TIMEOUT', 180))
 
   set :bind, '0.0.0.0'
   before do
